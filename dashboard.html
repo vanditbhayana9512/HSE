@@ -1,0 +1,392 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Predictive Maintenance / HSE Dashboard</title>
+<style>
+  :root {
+    color-scheme: light;
+    --surface-1:      #fcfcfb;
+    --page:           #f9f9f7;
+    --text-primary:   #0b0b0b;
+    --text-secondary: #52514e;
+    --text-muted:     #898781;
+    --grid:           #e1e0d9;
+    --border:         rgba(11,11,11,0.10);
+    --series-1: #2a78d6; /* CONV-01 */
+    --series-2: #eb6834; /* CONV-02 */
+    --series-3: #1baf7a; /* AMR-05 */
+    --series-4: #eda100; /* AMR-12 */
+    --series-5: #e87ba4; /* CRANE-03 */
+    --status-critical: #d03b3b;
+    --status-warning:  #fab219;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:where(:not([data-theme="light"])) {
+      color-scheme: dark;
+      --surface-1:      #1a1a19;
+      --page:           #0d0d0d;
+      --text-primary:   #ffffff;
+      --text-secondary: #c3c2b7;
+      --text-muted:     #898781;
+      --grid:           #2c2c2a;
+      --border:         rgba(255,255,255,0.10);
+      --series-1: #3987e5;
+      --series-2: #d95926;
+      --series-3: #199e70;
+      --series-4: #c98500;
+      --series-5: #d55181;
+    }
+  }
+  :root[data-theme="dark"] {
+    color-scheme: dark;
+    --surface-1:      #1a1a19;
+    --page:           #0d0d0d;
+    --text-primary:   #ffffff;
+    --text-secondary: #c3c2b7;
+    --text-muted:     #898781;
+    --grid:           #2c2c2a;
+    --border:         rgba(255,255,255,0.10);
+    --series-1: #3987e5;
+    --series-2: #d95926;
+    --series-3: #199e70;
+    --series-4: #c98500;
+    --series-5: #d55181;
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+    margin: 0;
+    padding: 2rem;
+    background: var(--page);
+    color: var(--text-primary);
+  }
+  h1 { font-size: 1.5rem; margin: 0 0 0.2rem; }
+  p.subtitle { color: var(--text-secondary); margin: 0 0 1.5rem; font-size: 0.95rem; }
+
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 1rem; margin-bottom: 1.5rem; }
+  .stat-card {
+    background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px;
+    padding: 1rem 1.25rem;
+  }
+  .stat-card .num { font-size: 2rem; font-weight: 700; font-variant-numeric: proportional-nums; line-height: 1.1; }
+  .stat-card .label { font-size: 0.8rem; color: var(--text-secondary); margin-top: 0.25rem; }
+  .stat-card.critical .num { color: var(--status-critical); }
+  .stat-card.warning .num { color: var(--status-warning); }
+
+  .grid { display: grid; grid-template-columns: 1.3fr 1fr; gap: 1rem; margin-bottom: 1rem; }
+  @media (max-width: 900px) { .grid { grid-template-columns: 1fr; } }
+
+  .panel {
+    background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px;
+    padding: 1.25rem;
+  }
+  .panel h2 { font-size: 1rem; margin: 0 0 0.15rem; }
+  .panel p.hint { font-size: 0.8rem; color: var(--text-muted); margin: 0 0 1rem; }
+
+  .legend { display: flex; flex-wrap: wrap; gap: 0.6rem 1rem; margin-top: 0.75rem; font-size: 0.78rem; color: var(--text-secondary); }
+  .legend-item { display: flex; align-items: center; gap: 0.35rem; }
+  .legend-swatch { width: 10px; height: 10px; border-radius: 2px; flex: none; }
+
+  svg text { fill: var(--text-secondary); font-size: 11px; }
+  svg .muted { fill: var(--text-muted); }
+  .gridline { stroke: var(--grid); stroke-width: 1; }
+  .axis-line { stroke: var(--grid); stroke-width: 1; }
+
+  .tooltip {
+    position: fixed; pointer-events: none; z-index: 10;
+    background: var(--text-primary); color: var(--surface-1);
+    font-size: 0.75rem; padding: 0.4rem 0.6rem; border-radius: 6px;
+    opacity: 0; transition: opacity 0.1s; white-space: nowrap;
+  }
+
+  .toggle-row { display: flex; justify-content: flex-end; margin-bottom: 0.75rem; }
+  button.link-btn {
+    background: none; border: none; color: var(--text-secondary); font-size: 0.8rem;
+    cursor: pointer; text-decoration: underline; padding: 0;
+  }
+
+  #tableWrap { display: none; }
+  table { width: 100%; border-collapse: collapse; background: var(--surface-1); border-radius: 8px; overflow: hidden; border: 1px solid var(--border); }
+  th, td { text-align: left; padding: 0.5rem 0.7rem; font-size: 0.8rem; border-bottom: 1px solid var(--grid); }
+  th { background: var(--page); font-weight: 600; color: var(--text-secondary); }
+  tr:last-child td { border-bottom: none; }
+  .sev { display: inline-block; padding: 2px 10px; border-radius: 999px; font-size: 0.72rem; font-weight: 600; }
+  .sev-high { background: rgba(208,59,59,0.15); color: var(--status-critical); }
+  .sev-medium { background: rgba(250,178,25,0.18); color: #92610a; }
+
+  #fileInput { margin-bottom: 1rem; font-size: 0.8rem; }
+  #emptyState { color: var(--text-muted); font-size: 0.85rem; padding: 2rem; text-align: center; }
+</style>
+</head>
+<body>
+
+<h1>⚙️ Predictive Maintenance &amp; HSE Dashboard</h1>
+<p class="subtitle">Anomaly detection results — each ticket combines a maintenance action with a safety severity tag.</p>
+
+<input type="file" id="fileInput" accept="application/json">
+
+<div id="emptyState" style="display:none;">No data loaded yet — waiting for <code>output/maintenance_tickets.json</code>.</div>
+
+<div id="content" style="display:none;">
+  <div class="stats" id="stats"></div>
+
+  <div class="grid">
+    <div class="panel">
+      <h2>Anomaly severity over time</h2>
+      <p class="hint">Each dot is a flagged reading — height is how far it deviated from normal (z-score). Rising trails show a slow degradation building up.</p>
+      <div id="timelineChart"></div>
+      <div class="legend" id="timelineLegend"></div>
+    </div>
+
+    <div class="panel">
+      <h2>Tickets by severity</h2>
+      <p class="hint">Share of all flagged anomalies, high vs medium risk.</p>
+      <div id="donutChart"></div>
+    </div>
+  </div>
+
+  <div class="panel" style="margin-bottom:1rem;">
+    <h2>Tickets by equipment &amp; severity</h2>
+    <p class="hint">Which machines are generating the most (and most severe) alerts.</p>
+    <div id="barChart"></div>
+  </div>
+
+  <div class="toggle-row">
+    <button class="link-btn" id="toggleTable">Show raw ticket table ▾</button>
+  </div>
+  <div id="tableWrap">
+    <table id="ticketsTable">
+      <thead>
+        <tr>
+          <th>Ticket</th><th>Equipment</th><th>Timestamp</th><th>Sensor</th><th>Z-score</th><th>Severity</th><th>Maintenance Action</th>
+        </tr>
+      </thead>
+      <tbody id="ticketsBody"></tbody>
+    </table>
+  </div>
+</div>
+
+<div class="tooltip" id="tooltip"></div>
+
+<script>
+const SERIES_VARS = ['--series-1','--series-2','--series-3','--series-4','--series-5'];
+const root = getComputedStyle(document.documentElement);
+const seriesColor = (i) => root.getPropertyValue(SERIES_VARS[i % SERIES_VARS.length]).trim();
+const critical = root.getPropertyValue('--status-critical').trim();
+const warning = root.getPropertyValue('--status-warning').trim();
+
+const tooltip = document.getElementById('tooltip');
+function showTooltip(html, x, y) {
+  tooltip.innerHTML = html;
+  tooltip.style.left = (x + 12) + 'px';
+  tooltip.style.top = (y + 12) + 'px';
+  tooltip.style.opacity = 1;
+}
+function hideTooltip() { tooltip.style.opacity = 0; }
+
+async function loadDefault() {
+  try {
+    const res = await fetch('output/maintenance_tickets.json');
+    if (res.ok) {
+      render(await res.json());
+      return;
+    }
+  } catch (e) {
+    console.log('Auto-load failed, use the file picker.', e);
+  }
+  document.getElementById('emptyState').style.display = 'block';
+}
+
+document.getElementById('fileInput').addEventListener('change', (e) => {
+  const file = e.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = (evt) => render(JSON.parse(evt.target.result));
+  reader.readAsText(file);
+});
+
+document.getElementById('toggleTable').addEventListener('click', () => {
+  const wrap = document.getElementById('tableWrap');
+  const btn = document.getElementById('toggleTable');
+  const show = wrap.style.display !== 'block';
+  wrap.style.display = show ? 'block' : 'none';
+  btn.textContent = show ? 'Hide raw ticket table ▴' : 'Show raw ticket table ▾';
+});
+
+function render(tickets) {
+  document.getElementById('emptyState').style.display = 'none';
+  document.getElementById('content').style.display = 'block';
+
+  const equipmentIds = [...new Set(tickets.map(t => t.equipment_id))].sort();
+  const high = tickets.filter(t => t.safety_severity === 'high').length;
+  const medium = tickets.filter(t => t.safety_severity === 'medium').length;
+
+  renderStats(tickets.length, high, medium, equipmentIds.length);
+  renderTimeline(tickets, equipmentIds);
+  renderDonut(high, medium);
+  renderBar(tickets, equipmentIds);
+  renderTable(tickets);
+}
+
+function renderStats(total, high, medium, eqCount) {
+  document.getElementById('stats').innerHTML = `
+    <div class="stat-card"><div class="num">${total}</div><div class="label">Total anomalies</div></div>
+    <div class="stat-card critical"><div class="num">${high}</div><div class="label">High severity</div></div>
+    <div class="stat-card warning"><div class="num">${medium}</div><div class="label">Medium severity</div></div>
+    <div class="stat-card"><div class="num">${eqCount}</div><div class="label">Machines flagged</div></div>
+  `;
+}
+
+function renderDonut(high, medium) {
+  const total = high + medium || 1;
+  const r = 70, cx = 90, cy = 90, sw = 26;
+  const circ = 2 * Math.PI * r;
+  const highLen = (high / total) * circ;
+  const medLen = (medium / total) * circ;
+
+  const svg = `
+    <svg viewBox="0 0 180 180" width="100%" height="200" role="img" aria-label="Severity breakdown donut chart">
+      <circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="var(--grid)" stroke-width="${sw}"/>
+      <circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${critical}" stroke-width="${sw}"
+        stroke-dasharray="${highLen} ${circ - highLen}" stroke-dashoffset="0" transform="rotate(-90 ${cx} ${cy})"
+        stroke-linecap="butt" data-tip="High: ${high} (${Math.round(high/total*100)}%)"/>
+      <circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${warning}" stroke-width="${sw}"
+        stroke-dasharray="${medLen} ${circ - medLen}" stroke-dashoffset="${-highLen}" transform="rotate(-90 ${cx} ${cy})"
+        stroke-linecap="butt" data-tip="Medium: ${medium} (${Math.round(medium/total*100)}%)"/>
+      <text x="${cx}" y="${cy - 4}" text-anchor="middle" font-size="22" font-weight="700" fill="var(--text-primary)">${high + medium}</text>
+      <text x="${cx}" y="${cy + 14}" text-anchor="middle" class="muted">tickets</text>
+    </svg>`;
+  const container = document.getElementById('donutChart');
+  container.innerHTML = svg;
+  container.querySelectorAll('circle[data-tip]').forEach(el => {
+    el.style.cursor = 'pointer';
+    el.addEventListener('mousemove', (e) => showTooltip(el.dataset.tip, e.clientX, e.clientY));
+    el.addEventListener('mouseleave', hideTooltip);
+  });
+
+  container.insertAdjacentHTML('beforeend', `
+    <div class="legend">
+      <div class="legend-item"><span class="legend-swatch" style="background:${critical}"></span>High severity</div>
+      <div class="legend-item"><span class="legend-swatch" style="background:${warning}"></span>Medium severity</div>
+    </div>`);
+}
+
+function renderTimeline(tickets, equipmentIds) {
+  const W = 640, H = 260, padL = 40, padR = 16, padT = 16, padB = 30;
+  const times = tickets.map(t => new Date(t.timestamp).getTime());
+  const minT = Math.min(...times), maxT = Math.max(...times);
+  const maxZ = Math.max(...tickets.map(t => t.z_score), 4);
+
+  const x = (t) => padL + (maxT === minT ? 0 : (t - minT) / (maxT - minT)) * (W - padL - padR);
+  const y = (z) => H - padB - (z / maxZ) * (H - padT - padB);
+
+  let grid = '';
+  const ticks = 4;
+  for (let i = 0; i <= ticks; i++) {
+    const gy = padT + (i / ticks) * (H - padT - padB);
+    const val = (maxZ * (1 - i / ticks)).toFixed(1);
+    grid += `<line x1="${padL}" y1="${gy}" x2="${W - padR}" y2="${gy}" class="gridline"/>`;
+    grid += `<text x="${padL - 8}" y="${gy + 3}" text-anchor="end" class="muted">${val}</text>`;
+  }
+  grid += `<line x1="${padL}" y1="${H - padB}" x2="${W - padR}" y2="${H - padB}" class="axis-line"/>`;
+
+  let dots = '';
+  equipmentIds.forEach((eq, i) => {
+    const color = seriesColor(i);
+    tickets.filter(t => t.equipment_id === eq).forEach(t => {
+      const px = x(new Date(t.timestamp).getTime());
+      const py = y(t.z_score);
+      const r = t.safety_severity === 'high' ? 4.5 : 3;
+      const tip = `${eq} — ${t.timestamp.replace('T',' ')}<br>z=${t.z_score} (${t.safety_severity})`;
+      dots += `<circle cx="${px}" cy="${py}" r="${r}" fill="${color}" fill-opacity="0.85" stroke="var(--surface-1)" stroke-width="1" data-tip="${tip}"/>`;
+    });
+  });
+
+  const svg = `<svg viewBox="0 0 ${W} ${H}" width="100%" height="${H}" role="img" aria-label="Anomaly z-score over time by equipment">${grid}${dots}</svg>`;
+  const container = document.getElementById('timelineChart');
+  container.innerHTML = svg;
+  container.querySelectorAll('circle[data-tip]').forEach(el => {
+    el.addEventListener('mousemove', (e) => showTooltip(el.dataset.tip, e.clientX, e.clientY));
+    el.addEventListener('mouseleave', hideTooltip);
+  });
+
+  document.getElementById('timelineLegend').innerHTML = equipmentIds.map((eq, i) =>
+    `<div class="legend-item"><span class="legend-swatch" style="background:${seriesColor(i)}"></span>${eq}</div>`
+  ).join('');
+}
+
+function renderBar(tickets, equipmentIds) {
+  const counts = equipmentIds.map(eq => ({
+    eq,
+    high: tickets.filter(t => t.equipment_id === eq && t.safety_severity === 'high').length,
+    medium: tickets.filter(t => t.equipment_id === eq && t.safety_severity === 'medium').length,
+  }));
+  const maxTotal = Math.max(...counts.map(c => c.high + c.medium), 1);
+
+  const W = 900, H = 220, padL = 70, padR = 16, padT = 10, padB = 30;
+  const bw = (W - padL - padR) / counts.length;
+  const barW = Math.min(46, bw * 0.5);
+
+  let grid = '';
+  const ticks = 4;
+  for (let i = 0; i <= ticks; i++) {
+    const gy = padT + (i / ticks) * (H - padT - padB);
+    const val = Math.round(maxTotal * (1 - i / ticks));
+    grid += `<line x1="${padL}" y1="${gy}" x2="${W - padR}" y2="${gy}" class="gridline"/>`;
+    grid += `<text x="${padL - 8}" y="${gy + 3}" text-anchor="end" class="muted">${val}</text>`;
+  }
+
+  let bars = '';
+  counts.forEach((c, i) => {
+    const cx = padL + bw * i + bw / 2;
+    const totalH = ((c.high + c.medium) / maxTotal) * (H - padT - padB);
+    const highH = (c.high / maxTotal) * (H - padT - padB);
+    const medH = (c.medium / maxTotal) * (H - padT - padB);
+    const baseY = H - padB;
+    const gap = 2;
+
+    bars += `<rect x="${cx - barW/2}" y="${baseY - medH}" width="${barW}" height="${Math.max(medH,0)}" rx="3" fill="${warning}"
+      data-tip="${c.eq} — Medium: ${c.medium}"/>`;
+    bars += `<rect x="${cx - barW/2}" y="${baseY - medH - highH - (highH>0?gap:0)}" width="${barW}" height="${Math.max(highH,0)}" rx="3" fill="${critical}"
+      data-tip="${c.eq} — High: ${c.high}"/>`;
+    bars += `<text x="${cx}" y="${H - padB + 18}" text-anchor="middle" class="muted">${c.eq}</text>`;
+  });
+  bars += `<line x1="${padL}" y1="${H - padB}" x2="${W - padR}" y2="${H - padB}" class="axis-line"/>`;
+
+  const svg = `<svg viewBox="0 0 ${W} ${H}" width="100%" height="${H}" role="img" aria-label="Tickets by equipment and severity">${grid}${bars}</svg>`;
+  const container = document.getElementById('barChart');
+  container.innerHTML = svg;
+  container.querySelectorAll('rect[data-tip]').forEach(el => {
+    el.style.cursor = 'pointer';
+    el.addEventListener('mousemove', (e) => showTooltip(el.dataset.tip, e.clientX, e.clientY));
+    el.addEventListener('mouseleave', hideTooltip);
+  });
+  container.insertAdjacentHTML('beforeend', `
+    <div class="legend">
+      <div class="legend-item"><span class="legend-swatch" style="background:${critical}"></span>High severity</div>
+      <div class="legend-item"><span class="legend-swatch" style="background:${warning}"></span>Medium severity</div>
+    </div>`);
+}
+
+function renderTable(tickets) {
+  const body = document.getElementById('ticketsBody');
+  body.innerHTML = tickets.map(t => `
+    <tr>
+      <td>${t.ticket_id}</td>
+      <td>${t.equipment_id}</td>
+      <td>${t.timestamp.replace('T', ' ')}</td>
+      <td>${t.triggered_by_sensor}</td>
+      <td>${t.z_score}</td>
+      <td><span class="sev sev-${t.safety_severity}">${t.safety_severity}</span></td>
+      <td>${t.maintenance_action}</td>
+    </tr>`).join('');
+}
+
+loadDefault();
+</script>
+
+</body>
+</html>
